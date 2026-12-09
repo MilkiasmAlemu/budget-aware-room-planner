@@ -1,0 +1,10 @@
+# Python 3.12 packages used and tested (Dec 8, 2026). The project reused an existing environment
+# (~/code/invokeai/.venv); install these into any Python 3.12 venv to reproduce:
+fastapi==0.141.1
+pydantic==2.14.1
+uvicorn==0.54.0
+starlette==1.10.0
+httpx==0.28.1          # FastAPI TestClient (unit tests)
+websockets==17.3       # only for the Firefox WebDriver BiDi evaluation/screenshot scripts
+# Not pip packages: llama.cpp server (LM Studio CUDA 12 runtime 2.86.0) and the Qwen2.5 GGUF model files.
+# Browser assets (Three.js 0.174.0, MIT) are vendored in static/vendor with their licence.

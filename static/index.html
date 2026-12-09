@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Budget-Aware Room Planner</title>
+  <link rel="stylesheet" href="/static/style.css?v=10">
+  <script type="importmap">{"imports":{"three":"/static/vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">CSC478 / Interior workspace</p>
+      <h1>Budget-Aware Room Planner</h1>
+    </div>
+    <div class="header-actions">
+      <button id="undo" type="button" class="secondary" disabled>Undo</button>
+      <button id="redo" type="button" class="secondary" disabled>Redo</button>
+      <button id="new-room" type="button" class="secondary" hidden>New design</button>
+      <a class="export" href="/api/layout.json" download="layout.json">Export JSON</a>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="panel setup-panel">
+      <form id="questionnaire">
+      <h2>Room design requirements</h2>
+      <p class="panel-intro">AI considers these requirements. Manual furniture changes are made separately below.</p>
+      <div class="section-label">Dimensions</div>
+      <div class="row three">
+        <label>Width (m)<input name="width" type="number" min="1" max="20" step="any" data-step=".25" required></label>
+        <label>Depth (m)<input name="depth" type="number" min="1" max="20" step="any" data-step=".25" required></label>
+        <label>Height (m)<input name="height" type="number" min="2" max="6" step="any" data-step=".10" required></label>
+      </div>
+      <label>Room purpose<input name="purpose" maxlength="250" placeholder="Bedroom"></label>
+      <label>Occupants<input name="occupants" maxlength="250" placeholder="One person"></label>
+      <label>Design style<input name="style" maxlength="250" placeholder="Simple and cozy"></label>
+      <label>Available budget ($)<input name="budget" type="number" min="0" max="100000" step="any" data-step="25" required></label>
+      <label class="checkbox-label"><input name="strict_budget" type="checkbox"> Strict budget for AI generation</label>
+      <fieldset>
+        <legend>Furniture preferences</legend>
+        <p class="hint">Choose a mode for each type: required, preferred, excluded, or unrestricted.</p>
+        <div id="catalog"></div>
+      </fieldset>
+      <button id="generate" type="submit">Generate design</button>
+      <button id="save-room" type="submit" hidden>Apply settings to design</button>
+      <p class="hint" id="settings-state">Unsaved settings are separate from the saved design.</p>
+      </form>
+      <section class="manual-editor" aria-labelledby="manual-editor-title">
+        <h2 id="manual-editor-title">Manual furniture editor</h2>
+        <p class="panel-intro">Browse and place specific furniture without asking AI.</p>
+        <label for="catalog-search">Search catalog</label>
+        <input id="catalog-search" type="search" placeholder="Bed, desk, bookshelf…">
+        <div class="catalog-filter">
+          <label>Category
+            <select id="catalog-category"><option value="">All categories</option></select>
+          </label>
+        </div>
+        <div id="furniture-catalog" class="furniture-catalog"></div>
+        <button id="show-custom" type="button" class="secondary">Create custom furniture</button>
+      </section>
+    </aside>
+    <section class="panel scene-panel">
+      <div class="scene-heading">
+        <div>
+          <p class="section-label">Interactive 3D workspace</p>
+          <div class="room-title">
+            <h2 id="room-name">Room layout</h2>
+            <span id="room-dimensions" class="dimension-chip">5 × 4 m</span>
+          </div>
+        </div>
+        <div class="budget"><span id="total">$0 / $0</span><span id="remaining">No furniture yet</span></div>
+        <div id="policy-warnings" class="policy-warnings" role="status"></div>
+      </div>
+      <div id="viewport" aria-label="Interactive 3D room"></div>
+      <div class="camera-toolbar" aria-label="Camera controls">
+        <button id="perspective" type="button" class="tool active">Perspective</button>
+        <button id="top-view" type="button" class="tool">Top view</button>
+        <button id="reset-camera" type="button" class="tool">Fit room</button>
+        <span class="hint">Floor grid: 0.5 m</span>
+      </div>
+      <div class="selection-toolbar">
+        <label>Selected
+          <select id="selection"><option value="">None</option></select>
+        </label>
+        <button id="rotate" type="button" class="tool" disabled>Rotate</button>
+        <button id="duplicate" type="button" class="tool" disabled>Duplicate</button>
+        <button id="delete" type="button" class="danger" disabled>Delete</button>
+      </div>
+      <div class="inspector" id="inspector">
+        <span>Select furniture to inspect it.</span>
+      </div>
+      <details id="advanced-properties" class="advanced-properties" hidden>
+        <summary>Advanced item properties</summary>
+        <form id="item-properties" class="item-properties">
+          <label>Name<input name="name" maxlength="100" required></label>
+          <div class="row four">
+            <label>Width (m)<input name="width" type="number" min="0.05" max="20" step="any" data-step=".05" required></label>
+            <label>Depth (m)<input name="depth" type="number" min="0.05" max="20" step="any" data-step=".05" required></label>
+            <label>Height (m)<input name="height" type="number" min="0.05" max="6" step="any" data-step=".05" required></label>
+            <label>Price ($)<input name="price" type="number" min="0" max="100000" step="any" data-step="5" required></label>
+          </div>
+          <div class="item-position">
+            <label>X (m)<input name="x" type="number" min="0" max="20" step="any" data-step=".10" required></label>
+            <label>Z (m)<input name="z" type="number" min="0" max="20" step="any" data-step=".10" required></label>
+            <div class="advanced-actions">
+              <button id="cancel-item-properties" type="button" class="secondary">Cancel</button>
+              <button type="submit" class="secondary">Apply changes</button>
+            </div>
+          </div>
+        </form>
+      </details>
+      <p class="hint editor-help">Drag a selected piece along the floor or edit exact dimensions and position above. AI requests change only the pieces you name; whole-room requests such as “organize the room” may move everything except pieces you ask to keep. Questions never change the room.</p>
+    </section>
+    <aside class="panel assistant-panel">
+      <h2>AI design assistant</h2>
+      <div class="status-row"><span id="status-dot"></span><p id="status" role="status">Loading room…</p></div>
+      <section class="assistant-card">
+        <h3>AI design advice <span class="unverified">Model-generated</span></h3>
+        <p id="recommendation">Generate or revise a layout to get a recommendation.</p>
+        <p class="hint">Model-generated explanation. Exact positions, counts and prices are in verified facts.</p>
+      </section>
+      <section class="assistant-card">
+        <h3>Verified layout facts</h3>
+        <div id="facts" class="facts">No layout facts yet.</div>
+        <div id="cost-breakdown" class="cost-breakdown"></div>
+        <div id="verified-items" class="item-facts"></div>
+        <ul id="verified-changes" class="verified-changes"></ul>
+      </section>
+      <form id="revision">
+        <label for="instruction">Request a change</label>
+        <textarea id="instruction" maxlength="750" required placeholder="Keep the bed, add a desk near the window"></textarea>
+        <button type="submit">Revise layout</button>
+      </form>
+      <div class="suggestions">
+        <button type="button" data-prompt="Improve the furniture arrangement and keep open floor space.">Open floor space</button>
+        <button type="button" data-prompt="Create a useful workspace near the window.">Add workspace</button>
+        <button type="button" data-prompt="Redesign the entire room after preserving the user's manually edited furniture and clearly explaining the proposed changes.">Redesign room</button>
+      </div>
+    </aside>
+  </main>
+  <dialog id="fresh-room-dialog">
+    <form method="dialog">
+      <p>Start a new design? The active room will be cleared. Earlier saved snapshots are kept.</p>
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="start">Start fresh</button>
+    </form>
+  </dialog>
+  <dialog id="custom-furniture-dialog">
+    <form id="custom-furniture" method="dialog">
+      <h2>Create custom furniture</h2>
+      <label>Name<input name="name" maxlength="100" required></label>
+      <label>Category or rendering type
+        <select name="category">
+          <option>bed</option><option>desk</option><option>chair</option><option>dresser</option>
+          <option>sofa</option><option>table</option><option>bookshelf</option><option>wardrobe</option>
+          <option>storage</option><option>lamp</option><option>generic</option>
+        </select>
+      </label>
+      <div class="row three">
+        <label>Width (m)<input name="width" type="number" min=".05" max="20" step="any" data-step=".05" value="1" required></label>
+        <label>Depth (m)<input name="depth" type="number" min=".05" max="20" step="any" data-step=".05" value=".5" required></label>
+        <label>Height (m)<input name="height" type="number" min=".05" max="6" step="any" data-step=".05" value=".75" required></label>
+      </div>
+      <label>Estimated price ($)<input name="price" type="number" min="0" max="100000" step="any" data-step="5" value="0" required></label>
+      <label>Description<textarea name="description" maxlength="300" placeholder="Owned item or intended purchase"></textarea></label>
+      <div class="dialog-actions">
+        <button value="cancel" type="button" id="cancel-custom" class="secondary">Cancel</button>
+        <button value="save" type="submit">Save and add</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/static/editor.js?v=10"></script>
+</body>
+</html>
